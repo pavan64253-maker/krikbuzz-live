@@ -21,7 +21,7 @@ class ConnectionManager:
         self.match_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.last_sent_seq: dict[WebSocket, int] = {}
 
-        # Optional Redis pub/sub scaling (G1)
+        # Optional Redis pub/sub scaling for multi-instance deployments
         self.instance_id = uuid.uuid4().hex
         self._redis_pub = None
         self._redis_sub = None

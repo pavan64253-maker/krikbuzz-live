@@ -15,13 +15,13 @@ A mobile-first, real-time cricket match centre featuring a continuous ball-by-ba
 
 - **Always-Live Match Simulator (`demo`):** Generates a delivery every 3 seconds and automatically starts a new cycle after 20 overs or 10 wickets while preserving all prior cycles' records and continuously increasing ball sequence numbers (`seq`).
 - **Sub-Second Realtime & Missed-Ball Replay:** Concurrent `asyncio.gather()` WebSocket fan-out (verified with **50 real TCP clients in `47.0 ms`**) plus atomic per-match lock replay (`/ws?matchId=demo&since=<seq>`) so reconnecting fans never miss or duplicate a ball.
-- **Optional Redis Pub/Sub Scaling (G1):** Automatically activates cross-instance fan-out when `REDIS_URL` is configured, falling back cleanly to a local hub otherwise.
+- **Optional Redis Pub/Sub Scaling:** Automatically activates cross-instance fan-out when `REDIS_URL` is configured, falling back cleanly to a local hub otherwise.
 - **Auth & Role Enforcement:** Bcrypt-hashed passwords and JWT auth (`/signup`, `/login`, `/me`). Public signup strictly assigns `fan`; simulator controls (`/simulate`, `/pause`, `/resume`) are server-enforced for `admin` only.
 - **Over Predictions & Leaderboard:** Predict the next over run bucket (`0-5`, `6-10`, `11+`) before the first delivery starts. Exact = `10` pts, adjacent = `3` pts, miss = `0` pts. Automatically scores completed overs and early all-outs; leaderboard aggregates across cycles.
 - **Moderated Fan Chat:** Realtime match chat with a `5 messages / 10 seconds` rate limit and AI abuse moderation (`HTTP 422`), with regex local fallback.
 - **Grounded AI Commentary & Ask Match:** One async commentary record per ball (never blocks the live feed). Ask Match AI queries PostgreSQL directly (top scorer strictly excludes extras) and refuses unsupported questions instead of fabricating stats.
-- **AI Innings Summary (G2):** Generates 3 grounded highlights per cycle (`GET /api/matches/{id}/summary` + live `innings_summary` WebSocket event).
-- **Bonus Features:** Browser **Wicket Push Notifications**, **Offline Scorecard PWA** (`manifest.json` + `sw.js` + `localStorage` snapshot), and **Voice "Ask the Match"** (Web Speech API).
+- **AI Innings Summary:** Generates 3 grounded highlights per cycle (`GET /api/matches/{id}/summary` + live `innings_summary` WebSocket event).
+- **Extras:** Browser **Wicket Push Notifications**, **Offline Scorecard PWA** (`manifest.json` + `sw.js` + `localStorage` snapshot), and **Voice "Ask the Match"** (Web Speech API).
 
 ---
 
@@ -190,11 +190,11 @@ npm run build   # Built dist/ cleanly
 
 ---
 
-## Walkthrough Notes
+## Design & Scaling Notes
 
 - **Missed-ball replay:** Reconnecting clients pass `since=<last_seq>`. `ConnectionManager.connect_and_replay()` acquires a per-match `asyncio.Lock`, queries all `Ball.seq > since` ascending, sends replay frames, and registers the socket before releasing the lock — preventing gaps, reordering, or duplicates.
 - **Preventing AI hallucinations:** Supported factual queries (score, overs, run rate, batting team, top scorer excluding extras, recent deliveries, commentary) are answered directly from PostgreSQL. Unsupported questions return an explicit refusal instead of guessing.
-- **What breaks first at 100,000 fans:** A single FastAPI process holding all WebSocket connections plus in-memory rate-limit/quota state will hit memory, file-descriptor, and event-loop limits first. Scaling out requires Redis pub/sub (`REDIS_URL`, implemented) across multiple WebSocket gateway instances, a dedicated simulator worker process, Redis-backed rate limiting, and read replicas / CDN caching for REST endpoints.
+- **Scaling past 100,000 fans:** A single FastAPI process holding all WebSocket connections plus in-memory rate-limit/quota state will hit memory, file-descriptor, and event-loop limits first. Scaling out requires Redis pub/sub (`REDIS_URL`, built in) across multiple WebSocket gateway instances, a dedicated simulator worker process, Redis-backed rate limiting, and read replicas / CDN caching for REST endpoints.
 
 ---
 

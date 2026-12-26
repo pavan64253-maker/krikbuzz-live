@@ -424,7 +424,7 @@ async def run_ball_simulator() -> None:
                             generate_and_save_commentary(ball.id, ball_event)
                         )
 
-                        # Broadcast G2 AI innings summary asynchronously (never blocks simulator)
+                        # Broadcast AI innings summary asynchronously (never blocks simulator)
                         if (
                             current_innings.legal_balls >= MAX_OVERS * 6
                             or current_innings.wickets >= MAX_WICKETS
