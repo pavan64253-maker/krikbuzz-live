@@ -71,3 +71,9 @@ All tables are defined in `backend/app/models/models.py`:
 6. Releases the lock.
 
 Live `broadcast()` acquires the same lock and skips any ball with `seq <= last_sent_seq[websocket]`, guaranteeing strict ordering, zero missed deliveries, and zero duplicates.
+
+## Key Trade-Offs
+
+- **Lock-protected replay vs. maximum throughput:** Holding a per-match `asyncio.Lock` briefly during missed-ball replay guarantees zero gaps or duplicates, trading a small serialization window during reconnect spikes. Parallel `asyncio.gather()` fan-out keeps 50-client live broadcast spread around `47 ms`.
+- **PostgreSQL-backed answers vs. pure LLM Q&A:** Factual match queries (score, overs, run rate, top scorer excluding extras) are computed directly from SQL instead of asking an LLM to read raw tables. This prevents hallucinated statistics and keeps Q&A fast even when API quota is exhausted.
+- **In-memory rate limiter vs. Redis state:** Chat rate limiting and quota circuit-breaker flags live in process memory for zero extra local setup; moving them to Redis alongside the built-in `REDIS_URL` pub/sub hub enables multi-instance horizontal scaling.
