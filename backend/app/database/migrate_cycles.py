@@ -189,9 +189,14 @@ def migrate_cycles() -> None:
         after_counts = _row_counts(conn)
         print("Row counts after migration:", after_counts)
 
-        if before_counts != after_counts:
+        decreased = {
+            table: (before_counts[table], after_counts[table])
+            for table in before_counts
+            if after_counts[table] < before_counts[table]
+        }
+        if decreased:
             raise RuntimeError(
-                "Migration aborted: row counts changed unexpectedly!"
+                f"Migration aborted: rows decreased unexpectedly: {decreased}"
             )
 
     print("Cycle migration completed safely with all records preserved.")
