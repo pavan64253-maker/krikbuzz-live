@@ -346,6 +346,30 @@ async def generate_and_save_commentary(ball_id: int, ball_data: dict) -> None:
         db.close()
 
 
+async def generate_and_broadcast_summary(cycle_number: int) -> None:
+    """Generate and broadcast the 3-highlight innings summary without blocking the loop."""
+    db = SessionLocal()
+    try:
+        summary = await asyncio.to_thread(
+            generate_innings_summary,
+            db,
+            MATCH_ID,
+            cycle_number,
+        )
+        if summary:
+            await manager.broadcast(
+                MATCH_ID,
+                {
+                    "type": "innings_summary",
+                    **summary,
+                },
+            )
+    except Exception as error:
+        print("Innings summary broadcast error:", error)
+    finally:
+        db.close()
+
+
 async def run_ball_simulator() -> None:
     """Continuously generate a ball every 3 seconds, auto-cycling after innings end."""
     while True:
@@ -400,22 +424,16 @@ async def run_ball_simulator() -> None:
                             generate_and_save_commentary(ball.id, ball_event)
                         )
 
-                        # Broadcast G2 AI innings summary with 3 highlights when innings ends
+                        # Broadcast G2 AI innings summary asynchronously (never blocks simulator)
                         if (
                             current_innings.legal_balls >= MAX_OVERS * 6
                             or current_innings.wickets >= MAX_WICKETS
                         ):
-                            summary = generate_innings_summary(
-                                db, MATCH_ID, current_innings.cycle_number
-                            )
-                            if summary:
-                                await manager.broadcast(
-                                    MATCH_ID,
-                                    {
-                                        "type": "innings_summary",
-                                        **summary,
-                                    },
+                            asyncio.create_task(
+                                generate_and_broadcast_summary(
+                                    current_innings.cycle_number
                                 )
+                            )
 
             except asyncio.CancelledError:
                 raise
