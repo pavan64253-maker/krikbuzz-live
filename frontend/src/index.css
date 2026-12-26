@@ -9,10 +9,11 @@
 html,
 body {
   min-width: 320px;
-  min-height: 100vh;
+  min-height: 100dvh;
   background: #070d1a;
   color: #f1f5f9;
   scroll-behavior: smooth;
+  overflow-x: hidden;
 }
 
 button,
