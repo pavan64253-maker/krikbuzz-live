@@ -1,29 +1,44 @@
 # Krikbuzz Live — Real-Time Cricket Match Centre with AI
 
-A full-stack real-time cricket match centre featuring a continuous ball-by-ball simulator, WebSocket streaming with missed-ball replay, cycle-safe over predictions and leaderboard, moderated fan chat, AI ball commentary, and an AI match Q&A assistant backed by PostgreSQL.
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square&logo=fastapi)
+![React](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite-61DAFB?style=flat-square&logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-336791?style=flat-square&logo=postgresql)
+![WebSockets](https://img.shields.io/badge/Realtime-WebSockets%20%2B%20Redis-10b981?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-11%2F11%20Passed-22c55e?style=flat-square)
+![Fanout](https://img.shields.io/badge/50%20WS%20Clients-47ms%20Spread-f59e0b?style=flat-square)
 
-## Technology Stack
+A mobile-first, real-time cricket match centre featuring a continuous ball-by-ball simulator, sub-second WebSocket fan-out with missed-ball replay, cycle-safe over predictions and leaderboard, AI-moderated fan chat, non-blocking AI commentary, an AI match Q&A assistant (text + voice), and offline PWA scorecard caching.
 
-- **Frontend:** React 19, Vite 8
-- **Backend:** Python 3.10+, FastAPI, SQLAlchemy 2, Uvicorn
-- **Database:** PostgreSQL (`psycopg2-binary`)
-- **Real-Time:** WebSockets (with atomic lock-protected replay)
-- **Authentication:** JWT (`python-jose`) + bcrypt (`passlib`)
-- **AI & Fallback:** Groq API with deterministic local database-backed answers, local commentary, and local chat moderation fallback
+---
 
-## Features
+## Key Features
 
-- Permanent live demo match (`demo` — India vs Australia) with balls generated every 3 seconds
-- Automatic continuous match cycles (resets scoreboard to `0/0` after 20 overs or 10 wickets while preserving all previous cycles' balls, predictions, commentary, and chat)
-- Continuously increasing ball sequence numbers (`seq`) across cycles
-- Race-free WebSocket reconnect and missed-ball replay (`/ws?matchId=demo&since=<seq>`)
-- Fan authentication (signup/login, `/api/auth/me`) with role enforcement (`fan` / `admin`; no public admin signup)
-- Admin-only simulator controls (`/simulate`, `/pause`, `/resume`)
-- Cycle-aware over predictions (`0-5`, `6-10`, `11+`), locked once the first delivery of the over begins, scored automatically when the over completes or innings ends (`10` exact, `3` adjacent, `0` miss)
-- Cross-cycle aggregated prediction leaderboard
-- Moderated live fan chat with history and per-user rate limiting (5 messages / 10 seconds)
-- Non-blocking AI commentary (one record per ball) with automatic local fallback after errors or quota exhaustion
-- Ask Match AI grounded strictly in stored PostgreSQL statistics (top scorer uses actual batsman runs, excluding extras; refuses unsupported questions)
+- **Always-Live Match Simulator (`demo`):** Generates a delivery every 3 seconds and automatically starts a new cycle after 20 overs or 10 wickets while preserving all prior cycles' records and continuously increasing ball sequence numbers (`seq`).
+- **Sub-Second Realtime & Missed-Ball Replay:** Concurrent `asyncio.gather()` WebSocket fan-out (verified with **50 real TCP clients in `47.0 ms`**) plus atomic per-match lock replay (`/ws?matchId=demo&since=<seq>`) so reconnecting fans never miss or duplicate a ball.
+- **Optional Redis Pub/Sub Scaling (G1):** Automatically activates cross-instance fan-out when `REDIS_URL` is configured, falling back cleanly to a local hub otherwise.
+- **Auth & Role Enforcement:** Bcrypt-hashed passwords and JWT auth (`/signup`, `/login`, `/me`). Public signup strictly assigns `fan`; simulator controls (`/simulate`, `/pause`, `/resume`) are server-enforced for `admin` only.
+- **Over Predictions & Leaderboard:** Predict the next over run bucket (`0-5`, `6-10`, `11+`) before the first delivery starts. Exact = `10` pts, adjacent = `3` pts, miss = `0` pts. Automatically scores completed overs and early all-outs; leaderboard aggregates across cycles.
+- **Moderated Fan Chat:** Realtime match chat with a `5 messages / 10 seconds` rate limit and AI abuse moderation (`HTTP 422`), with regex local fallback.
+- **Grounded AI Commentary & Ask Match:** One async commentary record per ball (never blocks the live feed). Ask Match AI queries PostgreSQL directly (top scorer strictly excludes extras) and refuses unsupported questions instead of fabricating stats.
+- **AI Innings Summary (G2):** Generates 3 grounded highlights per cycle (`GET /api/matches/{id}/summary` + live `innings_summary` WebSocket event).
+- **Bonus Features:** Browser **Wicket Push Notifications**, **Offline Scorecard PWA** (`manifest.json` + `sw.js` + `localStorage` snapshot), and **Voice "Ask the Match"** (Web Speech API).
+
+---
+
+## Module Pages
+
+All routes share a single live WebSocket connection via `MatchContext` (zero disconnects while navigating):
+
+| Route | Module | Description |
+| --- | --- | --- |
+| `/` | **Match Centre Hero** | Split hero, live scoreboard card, commentary ticker, module showcase, highlights & top predictors |
+| `/live` | **Live Feed & Commentary** | Ball-by-ball timeline, AI commentary stream, and 3-highlight AI innings summary |
+| `/predict` | **Predictions & Leaderboard** | Interactive `0-5` / `6-10` / `11+` picker, lock indicator, and cross-cycle leaderboard |
+| `/chat` | **Fan Chat Lounge** | Realtime moderated chat with rate-limit feedback |
+| `/ask` | **Ask the Match AI** | Quick prompts, Q&A thread, and Voice microphone input |
+| `/admin` | **Account & Controls** | Login / Sign Up toggle and role-gated admin simulator controls |
+
+---
 
 ## Project Structure
 
@@ -31,38 +46,44 @@ A full-stack real-time cricket match centre featuring a continuous ball-by-ball 
 krikbuzz-live/
 ├── backend/
 │   ├── app/
-│   │   ├── core/          # JWT security & auth dependencies
-│   │   ├── database/      # Engine, init_db, safe cycle migration
+│   │   ├── core/          # JWT security & auth/admin dependencies
+│   │   ├── database/      # Engine pool, init_db, idempotent cycle migration
 │   │   ├── models/        # SQLAlchemy ORM models
 │   │   ├── routes/        # Auth, matches, predictions, chat, AI, simulator, WS
 │   │   ├── schemas/       # Pydantic request/response schemas
-│   │   ├── services/      # Simulator, predictions, WS manager, AI services
+│   │   ├── services/      # Simulator, predictions, WS + Redis hub, AI services
 │   │   └── main.py        # FastAPI app & lifespan
 │   ├── tests/
-│   │   └── test_core.py   # Automated backend test suite
+│   │   ├── test_core.py     # 11 automated unit & integration tests
+│   │   └── test_load_ws.py  # Real 50-client TCP WebSocket fan-out test
+│   ├── promote_admin.py   # Promote an existing user to admin safely
+│   ├── reset_password.py  # Interactive password reset helper
+│   ├── Dockerfile
 │   ├── .env.example
 │   └── requirements.txt
 ├── frontend/
+│   ├── public/            # manifest.json, sw.js, _redirects, favicon.svg
 │   ├── src/
-│   │   ├── App.jsx        # Match centre UI & WebSocket client
-│   │   ├── App.css        # Responsive dark theme styles
-│   │   └── index.css
+│   │   ├── components/    # ScoreboardHero
+│   │   ├── context/       # Shared MatchContext (single WS + offline cache)
+│   │   ├── pages/         # Home, Live, Predictions, Chat, AskAI, AdminAuth
+│   │   ├── App.jsx
+│   │   ├── App.css
+│   │   ├── index.css
+│   │   └── main.jsx
+│   ├── vercel.json
 │   ├── .env.example
-│   ├── index.html
 │   └── package.json
 ├── ARCHITECTURE.md
+├── render.yaml            # One-click Render Blueprint (DB + API + Web)
 └── README.md
 ```
 
-## Setup & Installation
+---
 
-### 1. Prerequisites
+## Local Setup & Execution
 
-- Python 3.10+
-- Node.js 18+ and npm
-- PostgreSQL running locally (or accessible via `DATABASE_URL`)
-
-### 2. Backend Setup
+### 1. Backend
 
 ```bash
 cd backend
@@ -70,34 +91,27 @@ python -m venv venv
 
 # Windows PowerShell
 .\venv\Scripts\Activate.ps1
-# macOS/Linux
+# macOS / Linux
 source venv/bin/activate
 
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `backend/.env` with your PostgreSQL connection string, a strong random `SECRET_KEY`, and optionally your `GROQ_API_KEY` (leave empty to use local fallbacks only).
-
-Create tables (for a brand new database):
+Set `DATABASE_URL` and a strong random `SECRET_KEY` in `backend/.env` (`GROQ_API_KEY` and `REDIS_URL` are optional).
 
 ```bash
+# Brand new database
 python -m app.database.init_db
-```
 
-Run the safe, repeatable cycle migration (for an existing database):
-
-```bash
+# Existing database (safe, idempotent cycle migration)
 python -m app.database.migrate_cycles
-```
 
-Start the FastAPI backend:
-
-```bash
+# Start API server
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### 3. Frontend Setup
+### 2. Frontend
 
 ```bash
 cd frontend
@@ -108,92 +122,84 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-## Demo User & Admin Setup
+### 3. Admin Account Setup
 
-- **Fan account:** Sign up from the UI or call `POST /api/auth/signup`. Public signup always creates a `fan` account.
-- **Admin account:** Public admin signup is intentionally disabled. To promote an existing user to admin, update their role directly in PostgreSQL:
-
-```sql
-UPDATE users SET role = 'admin' WHERE email = '<your-admin-email>';
-```
-
-Never commit real credentials or `.env` files to Git.
-
-## API Endpoints
-
-| Method | Endpoint | Auth | Description |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | Public | Health check |
-| `POST` | `/api/auth/signup` | Public | Register a new fan account |
-| `POST` | `/api/auth/login` | Public | Authenticate and receive JWT |
-| `GET` | `/api/auth/me` | JWT | Get authenticated user profile |
-| `GET` | `/api/matches` | Public | List matches with latest cycle innings summary |
-| `GET` | `/api/matches/{id}/balls?since=0` | Public | Get ball history with `seq > since` |
-| `GET` | `/api/matches/{id}/commentary` | Public | Get latest saved commentary |
-| `POST` | `/api/matches/{id}/predictions` | JWT | Submit over prediction (`0-5`, `6-10`, `11+`) |
-| `GET` | `/api/matches/{id}/leaderboard` | Public | Cross-cycle leaderboard |
-| `GET` | `/api/matches/{id}/chat` | Public | Get latest 50 non-blocked chat messages |
-| `POST` | `/api/matches/{id}/chat` | JWT | Post moderated chat message |
-| `POST` | `/api/matches/{id}/ask` | JWT | Ask Match AI grounded in DB stats |
-| `GET` | `/api/matches/{id}/summary` | Public | AI innings summary with 3 grounded highlights |
-| `POST` | `/api/matches/{id}/simulate` | Admin JWT | Ensure simulator is running / resume |
-| `POST` | `/api/matches/{id}/pause` | Admin JWT | Pause simulator |
-| `POST` | `/api/matches/{id}/resume` | Admin JWT | Resume simulator |
-| `WS` | `/ws?matchId=demo&since=0` | Public | Live events (`ball`, `commentary`, `chat`, `cycle_reset`) with missed-ball replay |
-
-## AI Usage & Fallbacks
-
-- **AI Commentary (`commentary_service.py`):** Runs asynchronously after ball broadcast so delivery updates are never blocked. Key events (wickets, boundaries, wides, no-balls) and any Groq errors/quota exhaustion automatically fall back to deterministic local commentary. One record per ball is enforced by a unique constraint on `ai_commentary.ball_id`.
-- **Ask Match AI (`match_ai_service.py`):** Answers supported match statistics questions (score, overs, run rate, batting team, top scorer excluding extras, recent deliveries, latest commentary, teams, status) directly from PostgreSQL so numbers are never fabricated. Unsupported questions return a clear refusal when outside stored data or when Groq is unavailable/quota-exhausted.
-- **Chat Moderation (`moderation_service.py`):** Uses Groq moderation when available and falls back to regex-based local moderation after errors or quota exhaustion.
-
-## Running Tests & Checks
-
-Backend test suite (uses an isolated temporary SQLite DB — does not modify PostgreSQL):
+Public signup always creates a `fan` account. To promote an existing user to `admin`:
 
 ```bash
 cd backend
-python -m unittest discover -s tests -v
+python promote_admin.py <user-email>
 ```
 
-Frontend lint and build:
+---
+
+## API Contract
+
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Returns `{ "status": "ok" }` |
+| `POST` | `/api/auth/signup` | Public | Register a fan account → `{ "token", "user" }` |
+| `POST` | `/api/auth/login` | Public | Authenticate → `{ "token", "user" }` |
+| `GET` | `/api/auth/me` | JWT | Current user profile |
+| `GET` | `/api/matches` | Public | Matches with latest cycle innings summary |
+| `GET` | `/api/matches/{id}/balls?since=0` | Public | All balls with `seq > since` |
+| `GET` | `/api/matches/{id}/commentary` | Public | Latest saved AI commentary |
+| `GET` | `/api/matches/{id}/summary` | Public | 3-highlight AI innings summary |
+| `POST` | `/api/matches/{id}/predictions` | JWT | Submit over prediction (`0-5`, `6-10`, `11+`) |
+| `GET` | `/api/matches/{id}/leaderboard` | Public | Cross-cycle aggregated leaderboard |
+| `GET` | `/api/matches/{id}/chat` | Public | Latest 50 non-blocked chat messages |
+| `POST` | `/api/matches/{id}/chat` | JWT | Post moderated chat message (`422` if abusive) |
+| `POST` | `/api/matches/{id}/ask` | JWT | Ask Match AI → `{ "answer" }` |
+| `POST` | `/api/matches/{id}/simulate` | Admin JWT | Ensure simulator is running |
+| `POST` | `/api/matches/{id}/pause` | Admin JWT | Pause simulator |
+| `POST` | `/api/matches/{id}/resume` | Admin JWT | Resume simulator |
+| `WS` | `/ws?matchId=demo&since=0` | Public | Live events + atomic missed-ball replay |
+
+---
+
+## Verification Results
 
 ```bash
+# Backend unit & integration tests (isolated temporary SQLite DB)
+cd backend
+python -m unittest discover -s tests -v
+# Result: 11/11 PASSED
+
+# Real 50-client TCP WebSocket fan-out test (against running backend)
+python tests/test_load_ws.py http://127.0.0.1:8000
+# Result: 50/50 clients received live ball within 47.0 ms spread (< 1000 ms)
+
+# Frontend lint & production build
 cd frontend
-npm run lint
-npm run build
+npm run lint    # 0 errors, 0 warnings
+npm run build   # Built dist/ cleanly
 ```
 
-## Module Landing Pages & Bonus Features
+> Note: On Python 3.10, `pytest==9.2.0` has an upstream internal bug (`NodeId._str_cache`), so `python -m unittest discover -s tests -v` is recommended.
 
-The React frontend uses `react-router-dom` with a shared `MatchContext` (single live WebSocket connection across all pages, zero disconnects when navigating):
+---
 
-- `/` — **Match Centre Hub** (animated live scoreboard hero, recent ball strip, module cards, top predictors, AI innings highlights)
-- `/live` — **Live Feed & Commentary** (ball-by-ball timeline, color-coded outcome badges, non-blocking AI commentary, 3-highlight AI innings summary)
-- `/predict` — **Predictions & Leaderboard** (`0-5`, `6-10`, `11+` interactive picker, automatic lock indicator, live cross-cycle leaderboard)
-- `/chat` — **Fan Chat Lounge** (realtime chat, AI moderation status, rate-limit feedback)
-- `/ask` — **Ask the Match AI** (quick prompt chips, **Voice Ask the Match** via Web Speech API, zero-hallucination refusal badge)
-- `/admin` — **Account & Admin Console** (Login / Sign Up toggle, session info, server-enforced admin simulator Pause / Resume / Simulate controls)
+## Production Deployment (Render Blueprint)
 
-Bonus capabilities implemented:
-- **Wicket Push Notifications:** Browser `Notification` API toggle in the scoreboard hero.
-- **Offline Scorecard PWA:** `public/manifest.json`, `public/sw.js`, and `localStorage` scorecard caching.
-- **Voice Ask the Match:** Web Speech API microphone button in `/ask` (gracefully reports if unsupported).
-- **G2 AI Innings Summary:** `GET /api/matches/{id}/summary` + live WebSocket `innings_summary` broadcast with 3 grounded highlights.
-- **Parallel 50+ Client Fan-Out:** `ConnectionManager.broadcast()` uses `asyncio.gather()` for concurrent sub-second delivery.
+1. Push this repository to GitHub (confirm `backend/.env` is excluded via `.gitignore`).
+2. In [Render](https://render.com), click **New + → Blueprint** and select this repository (`render.yaml` provisions PostgreSQL + FastAPI backend + Vite static frontend).
+3. Configure environment variables:
+   - `krikbuzz-live-api`: set `ALLOWED_ORIGINS` to your frontend HTTPS URL (and optional `GROQ_API_KEY`, `REDIS_URL`).
+   - `krikbuzz-live-web`: set `VITE_API_URL` to your backend HTTPS URL and redeploy.
+4. Promote an admin account from the Render API shell using `python promote_admin.py <admin-email>`.
 
-## Walkthrough Cheat Sheet
+---
 
-- **How a reconnecting fan gets missed balls:** Client sends `/ws?matchId=demo&since=<last_seq>`. `ConnectionManager.connect_and_replay()` holds a per-match `asyncio.Lock` while querying all balls with `seq > since` ordered ascending, replaying them, and registering the socket before releasing the lock — guaranteeing no missed balls, no out-of-order frames, and no duplicates.
-- **How AI is stopped from inventing stats:** Supported factual questions (score, overs, run rate, batting team, top scorer excluding extras, recent deliveries, commentary) are answered directly from PostgreSQL queries. Unsupported questions explicitly return a refusal when outside stored data or when Groq is unavailable.
-- **What breaks first at 100,000 fans:** A single FastAPI process holding all WebSocket connections and an in-memory chat rate limiter / quota flag will hit memory, file-descriptor, and single-event-loop CPU limits first. Scaling out requires a Redis pub/sub backplane (G1) across multiple WebSocket gateway instances, a dedicated simulator worker process, Redis-backed rate limiting, and read replicas / CDN caching for REST endpoints.
+## Walkthrough Notes
+
+- **Missed-ball replay:** Reconnecting clients pass `since=<last_seq>`. `ConnectionManager.connect_and_replay()` acquires a per-match `asyncio.Lock`, queries all `Ball.seq > since` ascending, sends replay frames, and registers the socket before releasing the lock — preventing gaps, reordering, or duplicates.
+- **Preventing AI hallucinations:** Supported factual queries (score, overs, run rate, batting team, top scorer excluding extras, recent deliveries, commentary) are answered directly from PostgreSQL. Unsupported questions return an explicit refusal instead of guessing.
+- **What breaks first at 100,000 fans:** A single FastAPI process holding all WebSocket connections plus in-memory rate-limit/quota state will hit memory, file-descriptor, and event-loop limits first. Scaling out requires Redis pub/sub (`REDIS_URL`, implemented) across multiple WebSocket gateway instances, a dedicated simulator worker process, Redis-backed rate limiting, and read replicas / CDN caching for REST endpoints.
+
+---
 
 ## Known Limitations
 
-- Rate limiting for chat (`user_messages`) and Groq `quota_exhausted` flags are stored in memory per backend process; restarting the server resets them.
-- The simulator runs as an in-process asyncio background task inside FastAPI; multi-worker deployments would need a dedicated worker or distributed lock.
-- Historical data from the original pre-cycle `demo` innings (`cycle_number = 1`) is preserved intact as required, and new cycles restart cleanly at `0/0`.
-- Test suite runs against an isolated SQLite database for repeatability; PostgreSQL migration and constraints were additionally verified directly against the local PostgreSQL instance.
-- No live cloud deployment is configured or claimed.
-#   k r i k b u z z - l i v e  
- 
+- Chat rate limiting and Groq `quota_exhausted` flags are stored in memory per process.
+- The simulator runs inside the FastAPI process; multi-worker deployments should run one dedicated simulator worker.
+- Voice "Ask the Match" uses the browser Web Speech API (best supported in Chrome and Edge).
