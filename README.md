@@ -195,3 +195,5 @@ Bonus capabilities implemented:
 - Historical data from the original pre-cycle `demo` innings (`cycle_number = 1`) is preserved intact as required, and new cycles restart cleanly at `0/0`.
 - Test suite runs against an isolated SQLite database for repeatability; PostgreSQL migration and constraints were additionally verified directly against the local PostgreSQL instance.
 - No live cloud deployment is configured or claimed.
+#   k r i k b u z z - l i v e  
+ 
